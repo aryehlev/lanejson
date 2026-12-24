@@ -48,7 +48,7 @@ jobs:
     strategy: # (to try it on several machines)
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6]
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -65,11 +65,23 @@ jobs:
           curl -sSfL --retry 3 -o sde.tar.xz "$SDE"
           echo "$SDE_SHA512  sde.tar.xz" | sha512sum -c
           tar xf sde.tar.xz --strip-components=1
-          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=$PWD/sde64 -icx --" >> "$GITHUB_ENV"
+          # At times it gets in the way of its own memory and ends with 127. That says nothing about the program.
+          cat > run <<'END'
+          #!/bin/sh
+          for i in 1 2 3 4; do
+            setarch -R "$(dirname "$0")/sde64" -icx -- "$@"
+            r=$?
+            [ $r = 127 ] || exit $r
+          done
+          exit $r
+          END
+          chmod +x run
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=$PWD/run" >> "$GITHUB_ENV"
           printf 'FUZZ=60\nLENGTH=3\n' >> "$GITHUB_ENV"
       - name: Test data
         run: bench/get_data.sh
       - name: Tests
+        if: env.FUZZ != '' # (only the emulator is of interest here)
         run: cargo test --release --target x86_64-unknown-linux-gnu
 
   # With buffers that have no byte to spare, so that anything read or written outside of them is noticed.

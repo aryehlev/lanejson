@@ -10,10 +10,12 @@ again() { # (GitHub is too busy at times.)
 }
 clone() { # <name> <url> <tag or commit>
   [ -d "vendor/$1" ] && return
-  git init -q "vendor/$1"
-  git -C "vendor/$1" remote add origin "$2"
-  again git -C "vendor/$1" fetch -q --depth 1 origin "$3"
-  git -C "vendor/$1" checkout -q FETCH_HEAD
+  rm -rf vendor/new
+  git init -q vendor/new
+  git -C vendor/new remote add origin "$2"
+  again git -C vendor/new fetch -q --depth 1 origin "$3"
+  git -C vendor/new checkout -q FETCH_HEAD
+  mv vendor/new "vendor/$1"
 }
 clone JSONTestSuite https://github.com/nst/JSONTestSuite 1ef36fa01286573e846ac449e8683f8833c5b26a
 clone prebid-server https://github.com/prebid/prebid-server v4.12.0
