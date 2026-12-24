@@ -1,0 +1,39 @@
+[workspace]
+members = [".", "derive", "bench"]
+default-members = ["."]
+resolver = "2"
+
+[package]
+name = "lanejson"
+version = "0.4.0"
+edition = "2021"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/aryehlev/lanejson"
+description = "A fast JSON parser and serializer for Rust structs"
+keywords = ["json", "simd", "parser", "serialization"]
+categories = ["encoding", "parser-implementations"]
+exclude = ["bench"]
+
+[lints.rust]
+# `--cfg exact_buffers` makes buffers no bigger than needed, so that a sanitizer notices
+# when something is read or written outside of them.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(exact_buffers)"] }
+
+[features]
+default = ["derive"]
+derive = ["dep:lanejson-derive"]
+
+[dependencies]
+lanejson-derive = { path = "derive", version = "0.4.0", optional = true }
+simdutf8 = { version = "0.1.5", features = ["aarch64_neon"] }
+zmij = "1"
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1

@@ -1,0 +1,25 @@
+#!/bin/sh
+# Fetches what the tests and benchmarks work on into data/, and the C++ libraries they
+# are compared with into vendor/. Needs git, curl and python3.
+set -e
+cd "$(dirname "$0")"
+mkdir -p data vendor
+
+clone() { # <name> <url> <tag or commit>
+  [ -d "vendor/$1" ] && return
+  git init -q "vendor/$1"
+  git -C "vendor/$1" remote add origin "$2"
+  git -C "vendor/$1" fetch -q --depth 1 origin "$3"
+  git -C "vendor/$1" checkout -q FETCH_HEAD
+}
+clone JSONTestSuite https://github.com/nst/JSONTestSuite 1ef36fa01286573e846ac449e8683f8833c5b26a
+clone prebid-server https://github.com/prebid/prebid-server v4.12.0
+clone simdjson https://github.com/simdjson/simdjson v5.5.0
+clone glaze https://github.com/stephenberry/glaze v9.1.0
+clone yyjson https://github.com/ibireme/yyjson a20d571a4f209db1be4d6028774cf29ab57d9e34
+
+for f in twitter citm_catalog; do
+  curl -sSfL "https://raw.githubusercontent.com/serde-rs/json-benchmark/17b13dd2d7a5e5fdd5594e847077932f955b5e2b/data/$f.json" -o "data/$f.json"
+done
+python3 prebid.py vendor/prebid-server data/prebid.ndjson
+python3 gen_rtb.py data

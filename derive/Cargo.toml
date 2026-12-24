@@ -1,0 +1,15 @@
+[package]
+name = "lanejson-derive"
+version = "0.4.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/aryehlev/lanejson"
+description = "Derive macros for lanejson"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn = { version = "2", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"
