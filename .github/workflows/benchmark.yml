@@ -33,13 +33,13 @@ jobs:
         run: |
           command -v cargo || { curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; }
           sudo apt-get update -qq
-          sudo apt-get install -qq g++-14 clang-18 libmimalloc-dev > /dev/null
+          sudo apt-get install -qq g++-14 clang-20 libmimalloc-dev > /dev/null
           bench/get_data.sh
       - name: Build
         run: |
           cargo build --release -p bench
           bench/cpp/build.sh g++-14 gcc-14
-          bench/cpp/build.sh clang++-18 clang-18
+          bench/cpp/build.sh clang++-20 clang-20
       - name: Reading with cold caches
         run: bench/run.py cold 7 mixed shuffled prebid few_mixed few_shuffled few_prebid | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Reading and writing in a loop
