@@ -3,7 +3,7 @@ name: Benchmark on ARM
 on:
   workflow_dispatch:
   push:
-    branches: [main, workflows]
+    branches: [main]
     paths: [bench/**, .github/workflows/benchmark.yml]
 
 permissions:

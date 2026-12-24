@@ -45,6 +45,10 @@ jobs:
   # emulator. It is slow, so there are fewer random messages then.
   avx512:
     name: x86-64 with AVX-512
+    strategy: # (to try it on several machines)
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
