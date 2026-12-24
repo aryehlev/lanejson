@@ -1,0 +1,123 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Which instructions are used is decided when the crate is compiled. So each set of them is tested on its own.
+  tests:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: x86-64 with SSE2, runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu, cpu: x86-64 }
+          - { name: x86-64 with AVX2, runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu, cpu: x86-64-v3 }
+          - { name: ARM with NEON, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, cpu: neoverse-n1 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: -C target-cpu=${{ matrix.cpu }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Rust
+        run: |
+          command -v cargo || { curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; }
+      - name: Test data
+        run: bench/get_data.sh
+      - name: Tests
+        run: cargo test --release --target ${{ matrix.target }}
+
+  # Much of the code is only there with AVX-512, which not all of GitHub's machines have. Those that don't use Intel's
+  # emulator. It is slow, so there are fewer random messages then.
+  avx512:
+    name: x86-64 with AVX-512
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUSTFLAGS: -C target-cpu=icelake-server
+      SDE: https://downloadmirror.intel.com/934942/sde-external-10.17.0-2026-12-02-lin.tar.xz
+      SDE_SHA512: 9c6d0d012648cb50eadb63d9fcb5813ae0d5dd253ac86201618e88742dfe5a30d6d184c8255243cb8a2047d6c36c772f40aa6fca5676c2858c30ef6b667cda43
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Emulator, if there is no AVX-512
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          if grep -q avx512_vbmi2 /proc/cpuinfo; then echo "It has AVX-512."; exit; fi
+          mkdir "$RUNNER_TEMP/sde" && cd "$RUNNER_TEMP/sde"
+          curl -sSfL --retry 3 -o sde.tar.xz "$SDE"
+          echo "$SDE_SHA512  sde.tar.xz" | sha512sum -c
+          tar xf sde.tar.xz --strip-components=1
+          # At times it puts its own memory where the program wants some, and ends with 127. Next time it is elsewhere.
+          cat > run <<'END'
+          #!/bin/sh
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            "$(dirname "$0")/sde64" -icx -- "$@"
+            r=$?
+            [ $r = 127 ] || exit $r
+          done
+          exit $r
+          END
+          chmod +x run
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=$PWD/run" >> "$GITHUB_ENV"
+          printf 'FUZZ=60\nLENGTH=3\n' >> "$GITHUB_ENV"
+      - name: Test data
+        run: bench/get_data.sh
+      - name: Tests
+        run: cargo test --release --target x86_64-unknown-linux-gnu
+
+  # With buffers that have no byte to spare, so that anything read or written outside of them is noticed.
+  sanitizer:
+    name: Address sanitizer on ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: x86-64, runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { name: ARM, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      RUSTC_BOOTSTRAP: 1
+      RUSTFLAGS: -Zsanitizer=address -C target-cpu=native -C debug-assertions=on --cfg exact_buffers
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      FUZZ: 1000
+      LENGTH: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Rust
+        run: |
+          command -v cargo || { curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; }
+      - name: Test data
+        run: bench/get_data.sh
+      - name: Tests
+        run: |
+          lscpu | grep "Model name"
+          cargo test --release --target ${{ matrix.target }} --lib --tests
+
+  oldest-rust:
+    name: Rust 1.89
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build for all sets of instructions
+        run: |
+          rustup toolchain install 1.89.0 --profile minimal --target aarch64-unknown-linux-gnu
+          for cpu in x86-64 x86-64-v3 icelake-server; do
+            RUSTFLAGS="-C target-cpu=$cpu" cargo +1.89.0 check --locked --target x86_64-unknown-linux-gnu
+          done
+          RUSTFLAGS="-C target-cpu=neoverse-n1" cargo +1.89.0 check --locked --target aarch64-unknown-linux-gnu

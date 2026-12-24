@@ -1,0 +1,50 @@
+name: Benchmark on ARM
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [bench/**, .github/workflows/benchmark.yml]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # (With that, a step also fails if the first command of a pipe does.)
+
+jobs:
+  benchmark:
+    name: Machine ${{ matrix.machine }}
+    # GitHub's ARM machines have different CPUs, and there is no way to ask for one. So this runs on a few.
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: This machine
+        run: |
+          {
+            echo "## $(lscpu | sed -n 's/^Model name: *//p' | paste -sd ' ')"
+            echo '```'
+            lscpu | grep -E "Model name|^CPU\(s\)|Stepping|cache"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compilers and libraries
+        run: |
+          command -v cargo || { curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; }
+          sudo apt-get update -qq
+          sudo apt-get install -qq g++-14 clang-20 libmimalloc-dev > /dev/null
+          bench/get_data.sh
+      - name: Build
+        run: |
+          cargo build --release -p bench
+          bench/cpp/build.sh g++-14 gcc-14
+          bench/cpp/build.sh clang++-20 clang-20
+      - name: Reading with cold caches
+        run: bench/run.py cold 7 mixed shuffled prebid few_mixed few_shuffled few_prebid | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Reading and writing in a loop
+        run: bench/run.py 3 mixed shuffled prebid few_mixed few_shuffled few_prebid | tee -a "$GITHUB_STEP_SUMMARY"

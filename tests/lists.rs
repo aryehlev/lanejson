@@ -175,7 +175,7 @@ fn same_as_vec() {
     let mut r = Rng(env("SEED", 5));
     let (mut p, mut q) = (parser(), parser());
     let (mut good, mut bad) = (0, 0);
-    for round in 0..env("FUZZ", 3) * 2000 {
+    for round in 0..env("FUZZ", 2000) * 3 {
         if round % 200 == 199 {
             p = parser();
         }
