@@ -1,5 +1,7 @@
 # lanejson
 
+[![Tests](https://github.com/aryehlev/lanejson/actions/workflows/tests.yml/badge.svg)](https://github.com/aryehlev/lanejson/actions/workflows/tests.yml)
+
 JSON to Rust structs and back, for servers that receive messages of a few KB while they do other
 things, such as bid requests. lanejson is built to give the CPU little to guess, and to wait less for
 memory when the caches are full of something else.
@@ -13,6 +15,9 @@ for one file. ([Results](#results))
 
 Compared with sonic-rs, bid requests are read 1.7 to 3 times as fast with everything checked, and written about twice as fast.
 ([In nanoseconds](#in-nanoseconds))
+
+On ARM (Neoverse N2 and V3) bid requests are read 1.7 to 3.4 times as fast as with sonic-rs, with everything checked. With lists
+that need no allocation it is ahead of all others, simdjson included, when caches are cold, by 6 to 76%. ([On ARM](#on-arm))
 
 It is a prototype. It is tested hard (see [Testing](#testing)), but it is new, has a lot of
 `unsafe`, and nobody has used it in production.
@@ -220,21 +225,45 @@ machine is shared, and what others do on it makes everything slower at times, by
 be compared within a table, but not with those of other runs, and differences of less than 10% mean
 little. (`bench/run.py` is simpler: it runs each library by itself.)
 
-**Speed on ARM hasn't been measured**, for lack of a machine. The two ways of reading that are new in 0.4 need AVX-512, so there it is only one. Counting
-instructions for a Neoverse N1 under QEMU, for 60 of the bid requests of 12 exchanges, gives this:
+### On ARM
+
+`bench/run.py` on machines of GitHub ([workflow](https://github.com/aryehlev/lanejson/actions/workflows/benchmark.yml), with all numbers in nanoseconds): two with a
+Neoverse N2, and one with a Neoverse V3. The two ways of reading that are new in 0.4 need AVX-512, so there it is only one.
+How many times as fast as the fastest of the others, with lists borrowed:
+
+| | N2, cold caches | N2, in a loop | V3, cold caches | V3, in a loop |
+|---|---:|---:|---:|---:|
+| Bid requests, 12 exchanges | 1.73 | 1.27 | 1.59 | 1.38 |
+| The same, keys shuffled | 1.76 | 1.46 | 1.69 | 1.61 |
+| Prebid Server's test requests | 1.32 | 1.03 | 1.28 | 0.97 |
+| 45 of 248 fields: bid requests | 1.35 | 1.14 | 1.20 | 1.19 |
+| 45 fields: keys shuffled | 1.42 | 1.27 | 1.31 | 1.43 |
+| 45 fields: Prebid | 1.14 | 0.90 | 1.06 | 0.85 |
+| Writing: bid requests | | 1.41 | | 1.63 |
+| Writing: Prebid | | 1.17 | | 1.66 |
+
+And how many times as fast as sonic-rs, with `Vec`s and everything checked (*in place* above):
+
+| | N2, cold caches | N2, in a loop | V3, cold caches | V3, in a loop |
+|---|---:|---:|---:|---:|
+| Bid requests, 12 exchanges | 3.31 | 2.29 | 3.43 | 2.33 |
+| The same, keys shuffled | 3.41 | 2.38 | 3.39 | 2.51 |
+| Prebid Server's test requests | 2.78 | 2.44 | 3.44 | 2.47 |
+| 45 of 248 fields: bid requests | 2.49 | 1.77 | 2.20 | 1.81 |
+| 45 fields: keys shuffled | 2.52 | 1.78 | 2.19 | 1.84 |
+| 45 fields: Prebid | 2.47 | 1.68 | 2.54 | 1.70 |
+| Writing: bid requests | | 2.34 | | 2.92 |
+| Writing: Prebid | | 2.06 | | 2.94 |
+
+It hasn't been measured on a Neoverse N1. For that one instructions were counted under QEMU, for 60 of the bid requests of
+12 exchanges:
 
 | | Reading | 45 fields | Writing |
 |---|---:|---:|---:|
 | lanejson, lists borrowed | 39,500 | 27,000 | |
 | lanejson | 48,300 | 36,700 | 10,900 |
-| lanejson 0.3, lists borrowed | 36,700 | 25,600 | |
-| lanejson 0.3 | 44,800 | 34,100 | 11,700 |
 | simdjson | 52,500 | 26,300 | 18,000 |
 | sonic-rs | 81,400 | 54,300 | 36,600 |
-
-So reading takes 6 to 8% more instructions than with 0.3. There is less for the CPU to guess and to wait for in return, but
-whether that is worth it on this one isn't known. Time both versions there before you switch. (Writing in
-0.3 has a [mistake](#changes) that is fixed here.)
 
 How often the CPU has to guess, and guesses wrong, for 60 others of these requests after 200 to get used to them:
 
@@ -364,9 +393,10 @@ WAY=3 cargo test --release                       # only one of the ways to read 
   `f64` and `f32`, among them many that lie just between two others or next to short ones.
 - [JSONTestSuite](https://github.com/nst/JSONTestSuite): all 95 valid documents are accepted,
   all 188 invalid ones refused.
-- All of these pass with AVX-512, AVX2 and SSE2, and on a Neoverse N1 under QEMU.
+- All of these pass with AVX-512, AVX2 and SSE2, and on ARM. [They run](https://github.com/aryehlev/lanejson/actions/workflows/tests.yml) for every change, though
+  with fewer random documents.
 - AddressSanitizer, with buffers that have no room to spare (`--cfg exact_buffers`) and checks for overflows
-  and unsafe preconditions, finds nothing in the AVX-512 version. Valgrind finds nothing in the AVX2 version. (There
+  and unsafe preconditions, finds nothing in the AVX-512 version and on ARM. Valgrind finds nothing in the AVX2 version. (There
   the test that writes millions of numbers was left out, as it takes too long.)
 
 ## Benchmarks
@@ -381,7 +411,7 @@ bench/run.py cold 5 mixed few_mixed              # five rounds, two data sets
 ```
 
 To try other traffic, put it in `bench/data/rtb_mixed.ndjson`, one request per line. All of
-this should work on ARM as well, but only the Rust part has been tried there, under QEMU.
+this works on ARM as well, see [the workflow](https://github.com/aryehlev/lanejson/actions/workflows/benchmark.yml) that does it there.
 
 ## Changes
 
